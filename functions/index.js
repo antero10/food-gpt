@@ -1,5 +1,9 @@
+import './loadEnv.js';
+import './utils/firebase.js';
+import { runDeliverOutboundSms } from './handlers/deliverOutboundSms.js';
 import { runTwilioWebhook } from './handlers/twilioWebhook.js';
-import { runProcessList } from './handlers/processList.js';
+import { runProcessRestaurantQueue } from './handlers/processRestaurantQueue.js';
 
+export const deliverOutboundSms = runDeliverOutboundSms();
 export const twilioWebhook = runTwilioWebhook();
-export const processList = runProcessList();
+export const processRestaurantQueue = runProcessRestaurantQueue();

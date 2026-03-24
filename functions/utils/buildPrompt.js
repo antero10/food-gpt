@@ -1,24 +1,26 @@
-import { instructions, tools } from "../constants.js";
+import { tools } from '../constants.js';
 
-export const buildPrompt = (userMessage) => {
-    return {
-      context: {
-        instructions,
-        data: { raw_input: userMessage }
-      },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: userMessage || ' ' }] // ✅ ensure non-empty string
-        }
-      ],
-      toolConfig: {
-        functionCallingConfig: {
-          mode: 'ANY',
-          allowedFunctionNames: ['processList', 'noAction']
-        }
-      }
-    
-    }
+/** Vertex only needs role + parts; strip direction / smsDelivered from Firestore. */
+export function contentsForVertex(contents) {
+  if (!Array.isArray(contents)) return [];
+  return contents.map((c) => ({
+    role: c.role,
+    parts: c.parts,
+  }));
 }
+
+/**
+ * @param {{ contents?: Array<{ role: string, parts: Array<{ text?: string }> }> }} opts
+ */
+export function buildPrompt({ contents = [] }) {
+  const forModel = contentsForVertex(contents);
+  const safeContents =
+    forModel.length > 0 ? forModel : [{ role: 'user', parts: [{ text: '' }] }];
+
+  return {
+    contents: safeContents,
+    tools,
+  };
+}
+
   
