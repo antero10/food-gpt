@@ -1,11 +1,15 @@
 import {
+  DISCOVERY_WHATSAPP_FALLBACK_HELP,
+  DISCOVERY_WHATSAPP_FIND_NEED_WHEN_WHERE,
+  DISCOVERY_WHATSAPP_RESERVE_NEED_DETAILS,
+  discoveryWhatsAppFindSearchQueued,
+  discoveryWhatsAppReservationQueued,
+} from '../../constants/whatsappCopy.js';
+import {
   publishRestaurantJob,
   publishRestaurantReservationJob,
 } from '../../pubsub/publisher.js';
 import { parseToolArgs } from '../../utils/modelResponseParts.js';
-
-const FALLBACK_HELP =
-  'Tell me where you’d like to eat and when (day or time), and I’ll line up a search.';
 
 async function replyForFindRestaurant(userId, toolCall, modelText) {
   const args = parseToolArgs(toolCall.args);
@@ -13,10 +17,7 @@ async function replyForFindRestaurant(userId, toolCall, modelText) {
   const reservationWhen = (args.reservationWhen || '').trim();
 
   if (!location || !reservationWhen) {
-    return (
-      modelText ||
-      'I still need where you want to eat and when—could you share those?'
-    );
+    return modelText || DISCOVERY_WHATSAPP_FIND_NEED_WHEN_WHERE;
   }
 
   const partySize =
@@ -33,8 +34,7 @@ async function replyForFindRestaurant(userId, toolCall, modelText) {
 
   const bits = [`${location}`, `${reservationWhen}`, `party of ${partySize}`];
   if (args.cuisine) bits.push(args.cuisine);
-  const confirmation =
-    `Got it — search queued (${bits.join(' · ')}). You’ll get a short list of places by text shortly; reply with a name or number to book.`;
+  const confirmation = discoveryWhatsAppFindSearchQueued(bits.join(' · '));
   return modelText ? `${modelText}\n\n${confirmation}` : confirmation;
 }
 
@@ -43,7 +43,7 @@ function replyForNoAction(toolCall, modelText) {
   return (
     (args.reason && String(args.reason).trim()) ||
     modelText ||
-    FALLBACK_HELP
+    DISCOVERY_WHATSAPP_FALLBACK_HELP
   );
 }
 
@@ -64,14 +64,15 @@ async function replyForReserveRestaurant(userId, toolCall, modelText) {
   const partySize =
     typeof args.partySize === 'number' && args.partySize > 0 ?
       args.partySize :
-      null;
+      2;
 
-  if (!restaurantName || !reservationWhen || !restaurantCity || partySize == null) {
-    return (
-      modelText ||
-      'Tell me which restaurant (and which city it’s in), party size, and the time so I can queue the reservation.'
-    );
+  if (!restaurantName || !reservationWhen || !restaurantCity) {
+    return modelText || DISCOVERY_WHATSAPP_RESERVE_NEED_DETAILS;
   }
+
+  const tripAdvisorLocationId = (args.tripAdvisorLocationId || args.locationId || '')
+    .toString()
+    .trim();
 
   await publishRestaurantReservationJob({
     userId,
@@ -82,20 +83,25 @@ async function replyForReserveRestaurant(userId, toolCall, modelText) {
     partySize,
     notes: args.notes || undefined,
     tripAdvisorUrl: args.tripAdvisorUrl || undefined,
+    tripAdvisorLocationId: tripAdvisorLocationId || undefined,
   });
 
-  const confirmation =
-    `Reservation request queued for ${restaurantName} in ${restaurantCity} — ${reservationWhen} (party of ${partySize}). We’ll follow up with confirmation or next steps.`;
+  const confirmation = discoveryWhatsAppReservationQueued(
+    restaurantName,
+    restaurantCity,
+    reservationWhen,
+    partySize,
+  );
   return modelText ? `${modelText}\n\n${confirmation}` : confirmation;
 }
 
 /**
- * Turn model output + tool calls into the SMS body to store and deliver.
+ * Turn model output + tool calls into the WhatsApp body to store and deliver.
  * @param {{ userId: string, toolCall: { name?: string, args?: unknown } | null, modelText: string }} input
  */
 export async function composeAssistantReply({ userId, toolCall, modelText }) {
   if (!toolCall) {
-    return modelText || FALLBACK_HELP;
+    return modelText || DISCOVERY_WHATSAPP_FALLBACK_HELP;
   }
 
   if (toolCall.name === 'findRestaurant') {
@@ -110,5 +116,5 @@ export async function composeAssistantReply({ userId, toolCall, modelText }) {
     return replyForReserveRestaurant(userId, toolCall, modelText);
   }
 
-  return modelText || FALLBACK_HELP;
+  return modelText || DISCOVERY_WHATSAPP_FALLBACK_HELP;
 }

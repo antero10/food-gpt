@@ -34,7 +34,8 @@ export function runProcessRestaurantQueue() {
 
       if (type === 'reservation') {
         const partyOk =
-          typeof job.partySize === 'number' && job.partySize > 0;
+          job.partySize == null ||
+          (typeof job.partySize === 'number' && job.partySize > 0);
         if (
           !job.userId ||
           !job.restaurantName ||
@@ -45,7 +46,14 @@ export function runProcessRestaurantQueue() {
           logger.warn({ step: 'invalid_job', job }, 'Reservation job missing fields');
           return;
         }
-        await handleRestaurantReservationJob(job);
+        const normalized = {
+          ...job,
+          partySize:
+            typeof job.partySize === 'number' && job.partySize > 0 ?
+              job.partySize :
+              2,
+        };
+        await handleRestaurantReservationJob(normalized);
         return;
       }
 

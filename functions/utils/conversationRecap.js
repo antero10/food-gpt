@@ -1,3 +1,4 @@
+import { DISCOVERY_RECAP_CONTEXT_PREFIX_WHATSAPP } from '../constants/whatsappCopy.js';
 import { partsToPlainText } from './chatFirestore.js';
 
 const TURN_PREVIEW_CHARS = 450;
@@ -43,5 +44,4 @@ export function buildFirstAndLastMessagesRecap(contents) {
 }
 
 /** Prefix for the synthetic user turn prepended to the model request. */
-export const INTERNAL_RECAP_USER_PREFIX =
-  '[Internal session recap — not an SMS from the customer. First/last 3 turns when the thread is longer than 6 messages; otherwise the full thread. Use this to see if a search, options list, or reservation was already in progress.]\n\n';
+export const INTERNAL_RECAP_USER_PREFIX = DISCOVERY_RECAP_CONTEXT_PREFIX_WHATSAPP;

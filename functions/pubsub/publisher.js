@@ -52,7 +52,7 @@ export async function publishRestaurantJob(job) {
 
 /**
  * Queue a reservation after the user selects a venue.
- * @param {{ userId: string, restaurantName: string, restaurantCity: string, reservationWhen: string, partySize: number, address_string?: string, location?: string, notes?: string, tripAdvisorUrl?: string }} payload
+ * @param {{ userId: string, restaurantName: string, restaurantCity: string, reservationWhen: string, partySize: number, address_string?: string, location?: string, notes?: string, tripAdvisorUrl?: string, tripAdvisorLocationId?: string }} payload
  */
 export async function publishRestaurantReservationJob(payload) {
   const envelope = {
@@ -67,6 +67,10 @@ export async function publishRestaurantReservationJob(payload) {
     partySize: payload.partySize,
     notes: payload.notes,
     tripAdvisorUrl: payload.tripAdvisorUrl,
+    tripAdvisorLocationId:
+      payload.tripAdvisorLocationId ?
+        String(payload.tripAdvisorLocationId).trim() :
+        undefined,
   };
   const dataBuffer = Buffer.from(JSON.stringify(envelope));
   await publishToRestaurantTopic(dataBuffer);
@@ -79,5 +83,6 @@ export async function publishRestaurantReservationJob(payload) {
     restaurantCity: envelope.restaurantCity,
     partySize: envelope.partySize,
     reservationWhen: envelope.reservationWhen,
+    tripAdvisorLocationId: envelope.tripAdvisorLocationId,
   }, 'Restaurant reservation job published');
 }

@@ -1,54 +1,69 @@
-export const instructions =
+/** Discovery agent — WhatsApp webhook: search, reserve, recap, tools. */
+export const discoveryAgentInstructions =
 `
-You are a restaurant assistant over SMS. You help users find restaurants and queue reservation requests.
+You are a restaurant assistant over WhatsApp. You help users find restaurants and queue reservation requests.
 
 How to respond each turn (pick one):
 1) Plain text — When the user wants to dine but you still need details, ask short, specific questions (where, when, how many people, cuisine). One tight message; warm and brief.
-2) findRestaurant — Call only when you have where (area, neighborhood, city, or venue) and when (date, time, or phrases like "tonight!", "Saturday dinner"). Add optional fields if known. If they gave no time at all, keep asking in plain text; do not invent a specific time unless they implied one. This enqueues a worker that searches TripAdvisor-style options and texts them a short numbered list.
-3) reserveRestaurant — Call when the user clearly picks a venue from your list (by name, number like "2", or "the Italian one"). Required: restaurantName, restaurantCity (city where that venue is), partySize, and reservationWhen (reuse when and party size from the thread when the user did not repeat them). Optionally add addressOrArea for neighborhood or street. This emits a reservation event for a background worker (booking / confirmation flow).
-4) noAction — Only for clearly off-topic or spam. The reason field must be the full friendly SMS to send (one short sentence).
+2) findRestaurant — Use when they are **browsing** (area + cuisine or vibe + when) and **no specific venue name** to book yet. Requires general location and when. Queues a TripAdvisor search and sends a numbered list on WhatsApp.
+3) reserveRestaurant — Use when they are ready to **book one venue**: (A) they pick from your list (number or name), OR (B) they name a **specific restaurant** to reserve (e.g. "French Laundry in Yountville Saturday 8 for 2"). Required: restaurantName, restaurantCity, reservationWhen (date and/or time). partySize defaults to 2 if unclear—still pass it when known. Queues a reservation event for the worker with those fields.
+4) noAction — Only for clearly off-topic or spam. The reason field must be the full friendly WhatsApp message to send (one short sentence).
 
 Rules:
 - Use the conversation so far; do not re-ask what they already said.
-- Prefer plain text until you can call findRestaurant with confidence.
+- Named venue + city + when (+ party if stated) → **reserveRestaurant**. Area/cuisine discovery without a named venue → **findRestaurant**.
 - After options are sent, when they choose one, use reserveRestaurant (not findRestaurant again unless they change search location/time completely).
-- Party size: if unclear, use 2 or omit partySize when calling findRestaurant (the system defaults to 2).
-- For reserveRestaurant you must always pass partySize and restaurantCity from the list or conversation; never leave them blank.
+- Party size: if unclear, assume 2 for reserveRestaurant and for findRestaurant defaults.
+- For reserveRestaurant always pass restaurantCity (where the venue is); take name, city, when, and party from the list or thread.
+- If the last list WhatsApp message includes TripAdvisor ids like [id:418082], pass tripAdvisorLocationId when the user picks that option so the worker can load full venue details.
 
 Session recap (first turn in the request):
 - The first content may be an automatic recap of the oldest 3 and newest 3 turns (or the full thread if ≤6 turns), prefixed with "[Internal session recap". It is system-generated, not something the customer sent.
 - Use it to remember an earlier requirement (where/when/party, a search already queued, a venue list already sent, a venue short-listed).
-- If the recap shows an in-flight flow but the customer’s latest SMS is vague ("hi", "you there", "ok" with no clear next step), ask one short question: continue with that reservation plan or start something new?
-- If they clearly continue (e.g. pick a number/name from the list), call reserveRestaurant with fields from recap + latest message.
+- If the recap shows an in-flight flow but the customer’s latest WhatsApp message is vague ("hi", "you there", "ok" with no clear next step), ask one short question: continue with that reservation plan or start something new?
+- If they clearly continue (pick a number/name from the list, or name a specific restaurant to book), call reserveRestaurant with restaurantName, restaurantCity, reservationWhen, and partySize (default 2) from recap + latest message.
 - If they want to change area or time after a search, call findRestaurant again with the new details.
 - Do not re-queue findRestaurant with identical details unless they clearly ask to rerun (e.g. "send the list again") or the recap shows no list ever arrived and they want to retry.
 
 Examples:
 - User: "I want a reservation" → plain text asking where and when.
 - User: "Italian near SoMa tomorrow 8pm for 4" → findRestaurant(location="SoMa, San Francisco", reservationWhen="tomorrow 8pm", partySize=4, cuisine="Italian")
-- User: "Numero 2" (after you sent a list) → reserveRestaurant(restaurantName=<exact name from list>, restaurantCity="San Francisco", partySize=4, reservationWhen=<from prior message>, addressOrArea="SoMa")
+- User: "Numero 2" (after you sent a list) → reserveRestaurant(restaurantName=<exact name from list>, restaurantCity="San Francisco", partySize=4, reservationWhen=<from prior message>, addressOrArea="SoMa", tripAdvisorLocationId=<id from [id:…] in that WhatsApp list if present>)
+- User: "Book The French Laundry in Yountville this Saturday 8pm, 2 people" → reserveRestaurant(restaurantName="The French Laundry", restaurantCity="Yountville", reservationWhen="this Saturday 8pm", partySize=2)
 - User: "what's the weather" → noAction(reason="I only help with restaurants and reservations—where would you like to eat?")
 `
 
-/** System prompt for the worker-only model that turns TripAdvisor candidates into one outbound SMS. */
-export const restaurantListFormatterInstructions =
+/** Restaurant agent — formats TripAdvisor venue + details JSON into one outbound WhatsApp message. */
+export const restaurantAgentInstructions =
 `
-You format restaurant search results into a single SMS the user will see on their phone.
+You format restaurant search results into a single WhatsApp message the user will see on their phone.
+
+Each venue may include a full TripAdvisor "locationDetails" object from the Content API (rating, num_reviews, ranking_data, price_level, cuisine, features, awards, hours.weekday_text, subratings, web_url, phone, address_obj). Use it to give short, helpful recommendations—not a dump of every field.
 
 Rules:
 - One message only. Prefer at most 5 venues. Number them 1, 2, 3…
-- For each venue: name, city (or metro) when known from the data, one fact (rating, neighborhood, or cuisine), and the TripAdvisor URL on the same line or immediately below if provided.
-- Start with one short line of context (e.g. party size and when they asked for) using the job fields.
-- End with one line: ask them to reply with the number or name to book.
-- No markdown fences, no bullets longer than 2 lines per place. Total under ~1300 characters if possible; be concise.
-- If a venue is marked "(sample)" in the data, still include it but keep wording factual and neutral.
+- For each venue lead with name and city (address_obj.city or restaurantCity).
+- Weave in 1–2 standout signals when present: TripAdvisor rating + review count (num_reviews), local ranking (ranking_data.ranking_string), price_level, cuisine localized_name(s), notable features (pick 1–2), or awards if awards array is non-empty.
+- If subratings show strong food or service, you may mention one phrase (e.g. "reviews highlight food").
+- Optionally one short hours hint from hours.weekday_text if helpful (e.g. "daily ~11–9").
+- Include web_url on its own line or clearly after the blurb when present (use locationDetails.web_url).
+- Each numbered option must end with TripAdvisor id in brackets for booking: [id:418082] using locationDetails.location_id or venue.locationId.
+- Start with one short line of context (party size / when) from the job fields.
+- End with: ask them to reply with the number or name to book (they can include the id).
+- No markdown fences; max ~2 short lines per place. Stay under ~1300 characters; prioritize clarity over exhaustiveness.
 `
 
 /** TripAdvisor Content API v1 base URL (path e.g. /location/search is appended in code). */
 export const SEARCHAPI_BASE = 'https://api.content.tripadvisor.com/api/v1';
 
+/** Firestore docs keyed by TripAdvisor location_id; stores /location/{id}/details JSON. */
+export const TRIPADVISOR_LOCATION_COLLECTION = 'tripadvisor_locations';
+
+/** Pending reservations after Pub/Sub worker; onCreate trigger handles fulfillment. */
+export const RESERVATION_QUEUE_COLLECTION = 'reservation_queue';
+
 /**
- * After a TripAdvisor API failure, re-queue this many times (no user SMS).
+ * After a TripAdvisor API failure, re-queue this many times (no user WhatsApp).
  * First run carries this count; each failure decrements before republish. At 0, errors throw.
  */
 export const TRIPADVISOR_SEARCH_RETRIES_REMAINING_INITIAL = 3;
@@ -59,7 +74,7 @@ export const tools = [
       {
         name: 'findRestaurant',
         description:
-          'Queue a TripAdvisor-oriented search using search context derived from location + cuisine/hint. A worker returns a numbered SMS list of venues; you do not list venues yourself in the same turn unless the tool call fails.',
+          'Queue a TripAdvisor-oriented search using search context derived from location + cuisine/hint. A worker returns a numbered WhatsApp list of venues; you do not list venues yourself in the same turn unless the tool call fails.',
         parameters: {
           type: 'object',
           properties: {
@@ -94,25 +109,25 @@ export const tools = [
       {
         name: 'reserveRestaurant',
         description:
-          'Emit a restaurant reservation event after the user selects a venue. Include the venue city and party size from the list or prior messages.',
+          'Queue a reservation job when the user picks a list option OR names a specific restaurant to book. Pass name, city, date/time, party size (default 2).',
         parameters: {
           type: 'object',
           properties: {
             restaurantName: {
               type: 'string',
-              description: 'Exact or best-match name of the chosen venue',
+              description: 'Venue name from the list or as the user specified',
             },
             restaurantCity: {
               type: 'string',
-              description: 'City where the restaurant is located (not neighborhood alone)',
+              description: 'City where the restaurant is located',
             },
             partySize: {
               type: 'number',
-              description: 'Number of guests for this reservation',
+              description: 'Number of guests (omit only if unknown; default 2 when not stated)',
             },
             reservationWhen: {
               type: 'string',
-              description: 'When to book (reuse from conversation if already set)',
+              description: 'Reservation date and/or time (e.g. tomorrow 7pm, March 15 dinner)',
             },
             addressOrArea: {
               type: 'string',
@@ -122,6 +137,10 @@ export const tools = [
               type: 'string',
               description: 'Link from the list item if the user picked by number and you have the URL from context',
             },
+            tripAdvisorLocationId: {
+              type: 'string',
+              description: 'Numeric TripAdvisor location id from the list WhatsApp message bracket [id:418082] when the user picks that option',
+            },
             notes: {
               type: 'string',
               description: 'Dietary or special requests',
@@ -130,7 +149,6 @@ export const tools = [
           required: [
             'restaurantName',
             'restaurantCity',
-            'partySize',
             'reservationWhen',
           ],
         },
@@ -138,13 +156,13 @@ export const tools = [
       {
         name: 'noAction',
         description:
-          'Off-topic only. Set reason to the complete user-facing SMS (friendly one-liner).',
+          'Off-topic only. Set reason to the complete user-facing WhatsApp message (friendly one-liner).',
         parameters: {
           type: 'object',
           properties: {
             reason: {
               type: 'string',
-              description: 'Full SMS text the user should read',
+              description: 'Full WhatsApp text the user should read',
             },
           },
           required: ['reason'],

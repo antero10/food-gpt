@@ -1,5 +1,7 @@
 import '../loadEnv.js';
 import { SEARCHAPI_BASE } from '../constants.js';
+import { getTripAdvisorApiKey } from './tripAdvisorCredentials.js';
+import { getTripAdvisorLocationDetails } from './tripAdvisorLocationCache.js';
 import { logger } from './logger.js';
 
 /** Path under SearchAPI_BASE for location text search. */
@@ -8,15 +10,6 @@ const LOCATION_SEARCH_PATH = '/location/search';
 function preview(str, max = 200) {
   const s = String(str || '');
   return s.length <= max ? s : `${s.slice(0, max)}…`;
-}
-
-function searchApiKey() {
-  return (
-    process.env.SEARCHAPI_API_KEY ||
-    process.env.TRIPADVISOR_SEARCHAPI_KEY ||
-    process.env.TRIPADVISOR_API_KEY ||
-    ''
-  ).trim();
 }
 
 function mapContentApiRow(row) {
@@ -95,14 +88,57 @@ function venuesFromLegacyPlaceResults(data) {
 }
 
 /**
- * TripAdvisor Content API location search → venues for SMS formatting.
+ * TripAdvisor Content API location search → venues for WhatsApp list formatting.
  * Response shape: { data: [{ location_id, name, address_obj, ... }] }.
  * Set SEARCHAPI_API_KEY, TRIPADVISOR_SEARCHAPI_KEY, or TRIPADVISOR_API_KEY.
  *
  * @param {{ search_term: string, address_string: string }} input
  */
+async function enrichVenueWithDetails(venue) {
+  if (!venue.locationId) return venue;
+  try {
+    const details = await getTripAdvisorLocationDetails(venue.locationId);
+    if (!details || typeof details !== 'object') return venue;
+    const addr = details.address_obj || {};
+    return {
+      ...venue,
+      tripadvisorUrl: details.web_url || venue.tripadvisorUrl,
+      rating:
+        details.rating != null ? String(details.rating) : venue.rating,
+      reviewCount:
+        details.num_reviews != null ?
+          String(details.num_reviews) :
+          venue.reviewCount,
+      restaurantCity:
+        venue.restaurantCity || (addr.city ? String(addr.city).trim() : undefined),
+      neighborhood:
+        venue.neighborhood ||
+        (addr.address_string ? String(addr.address_string).trim() : undefined),
+      locationDetails: details,
+    };
+  } catch (err) {
+    logger.warn(
+      {
+        err,
+        step: 'tripadvisor_enrich_failed',
+        locationId: venue.locationId,
+      },
+      'Could not enrich venue with TripAdvisor details',
+    );
+    return venue;
+  }
+}
+
+async function enrichVenuesWithDetails(venues) {
+  const out = [];
+  for (const v of venues) {
+    out.push(await enrichVenueWithDetails(v));
+  }
+  return out;
+}
+
 export async function searchTripAdvisorRestaurants({ search_term, address_string }) {
-  const apiKey = searchApiKey();
+  const apiKey = getTripAdvisorApiKey();
   const q = String(search_term || 'restaurants').trim() || 'restaurants';
   const location = String(address_string || '').trim();
   const searchQuery = [q, location].filter(Boolean).join(' ').trim();
@@ -268,8 +304,20 @@ export async function searchTripAdvisorRestaurants({ search_term, address_string
       responseShape,
       sampleNames: venues.slice(0, 5).map((v) => preview(v.name, 80)),
     },
-    'TripAdvisor search complete',
+    'TripAdvisor search complete (before details enrichment)',
   );
 
-  return venues;
+  const enriched = await enrichVenuesWithDetails(venues);
+  const detailsCount = enriched.filter((v) => v.locationDetails).length;
+
+  logger.info(
+    {
+      step: 'tripadvisor_search_enriched',
+      restaurantCount: enriched.length,
+      withLocationDetails: detailsCount,
+    },
+    'TripAdvisor venues merged with /location/details',
+  );
+
+  return enriched;
 }

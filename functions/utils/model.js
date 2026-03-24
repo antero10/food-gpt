@@ -1,7 +1,7 @@
 import { VertexAI } from '@google-cloud/vertexai';
 import {
-  instructions,
-  restaurantListFormatterInstructions,
+  discoveryAgentInstructions,
+  restaurantAgentInstructions,
 } from '../constants.js';
 
 const vertex_ai = new VertexAI({
@@ -9,17 +9,18 @@ const vertex_ai = new VertexAI({
   location: 'us-central1',
 });
 
+/** Discovery agent model (Twilio / WhatsApp). */
 export const model = vertex_ai.getGenerativeModel({
   model: 'gemini-2.5-flash',
   systemInstruction: {
-    parts: [{ text: instructions }],
+    parts: [{ text: discoveryAgentInstructions }],
   },
 });
 
-/** Worker-only: format TripAdvisor-style venue JSON into one SMS body. */
-export const restaurantListFormatterModel = vertex_ai.getGenerativeModel({
+/** Restaurant agent model: TripAdvisor list → one WhatsApp message. */
+export const restaurantAgentModel = vertex_ai.getGenerativeModel({
   model: 'gemini-2.5-flash',
   systemInstruction: {
-    parts: [{ text: restaurantListFormatterInstructions }],
+    parts: [{ text: restaurantAgentInstructions }],
   },
 });

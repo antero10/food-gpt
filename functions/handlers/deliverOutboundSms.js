@@ -44,7 +44,7 @@ export function runDeliverOutboundSms() {
             body ?
               body.slice(0, 200) + (body.length > 200 ? '…' : '') :
               '(empty)',
-        }, 'Outbound message needs SMS delivery');
+        }, 'Outbound message needs WhatsApp delivery');
 
         if (!body) {
           contents[i] = { ...m, smsDelivered: true };
@@ -92,7 +92,7 @@ export function runDeliverOutboundSms() {
         await event.data.after.ref.set({ contents }, { merge: true });
         logger.info({ step: 'merge_done', userId }, 'Firestore merge complete');
       } else {
-        logger.info({ step: 'idle', userId }, 'No outbound SMS work');
+        logger.info({ step: 'idle', userId }, 'No outbound WhatsApp work');
       }
     } catch (err) {
       logger.error({ err, step: 'error', userId }, 'Handler failed');

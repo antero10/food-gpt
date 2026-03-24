@@ -1,6 +1,7 @@
 import {
   TRIPADVISOR_SEARCH_RETRIES_REMAINING_INITIAL,
 } from '../../constants.js';
+import { searchJobWhatsAppNoMatches } from '../../constants/whatsappCopy.js';
 import { publishRestaurantJob } from '../../pubsub/publisher.js';
 import { searchTripAdvisorRestaurants } from '../../utils/tripAdvisorSearch.js';
 import { formatRestaurantListSms } from './formatRestaurantListSms.js';
@@ -95,8 +96,7 @@ export async function handleRestaurantSearchJob(rawJob) {
     await addMessageToChat(
       job.userId,
       'model',
-      `No TripAdvisor restaurant matches for "${job.search_term}" near ${job.address_string}. ` +
-        `Try a different neighborhood or cuisine. Browse: ${fallbackUrl}`,
+      searchJobWhatsAppNoMatches(job.search_term, job.address_string, fallbackUrl),
     );
     return;
   }
