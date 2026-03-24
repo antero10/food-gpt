@@ -1,9 +1,11 @@
 import { onMessagePublished } from 'firebase-functions/v2/pubsub';
 import { TOPIC_RESTAURANT_JOBS } from '../pubsub/publisher.js';
 import { logger } from '../utils/logger.js';
+import { handleRestaurantSearchJob } from '../services/restaurantQueue/handleSearchJob.js';
+import { handleRestaurantReservationJob } from '../services/restaurantQueue/handleReservationJob.js';
 
 export function runProcessRestaurantQueue() {
-  return onMessagePublished(TOPIC_RESTAURANT_JOBS, (event) => {
+  return onMessagePublished(TOPIC_RESTAURANT_JOBS, async (event) => {
     try {
       logger.info({
         step: 'pubsub_receive',
@@ -19,21 +21,35 @@ export function runProcessRestaurantQueue() {
 
       const jsonString = Buffer.from(messageBuffer, 'base64').toString('utf-8');
       const job = JSON.parse(jsonString);
+      const type = job.type || 'search';
 
-      if (!job || typeof job.location !== 'string') {
-        logger.warn({ step: 'invalid_job', job }, 'Invalid restaurant job');
+      if (type === 'search') {
+        if (!job.address_string && !job.location) {
+          logger.warn({ step: 'invalid_job', job }, 'Search job missing address');
+          return;
+        }
+        await handleRestaurantSearchJob(job);
         return;
       }
 
-      logger.info({
-        step: 'job_ready',
-        userId: job.userId,
-        location: job.location,
-        reservationWhen: job.reservationWhen,
-        partySize: job.partySize,
-      }, 'Restaurant job decoded');
-      // Worker: search venues, availability, create reservation, notify user, etc.
-      logger.info({ step: 'worker_stub' }, 'No downstream worker steps yet');
+      if (type === 'reservation') {
+        const partyOk =
+          typeof job.partySize === 'number' && job.partySize > 0;
+        if (
+          !job.userId ||
+          !job.restaurantName ||
+          !job.restaurantCity ||
+          !job.reservationWhen ||
+          !partyOk
+        ) {
+          logger.warn({ step: 'invalid_job', job }, 'Reservation job missing fields');
+          return;
+        }
+        await handleRestaurantReservationJob(job);
+        return;
+      }
+
+      logger.warn({ step: 'unknown_job_type', type, job }, 'Unknown job type');
     } catch (err) {
       logger.error({ err, step: 'error' }, 'Restaurant queue handler failed');
     }

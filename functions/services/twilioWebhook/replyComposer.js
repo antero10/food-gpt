@@ -1,4 +1,7 @@
-import { publishRestaurantJob } from '../../pubsub/publisher.js';
+import {
+  publishRestaurantJob,
+  publishRestaurantReservationJob,
+} from '../../pubsub/publisher.js';
 import { parseToolArgs } from '../../utils/modelResponseParts.js';
 
 const FALLBACK_HELP =
@@ -31,7 +34,7 @@ async function replyForFindRestaurant(userId, toolCall, modelText) {
   const bits = [`${location}`, `${reservationWhen}`, `party of ${partySize}`];
   if (args.cuisine) bits.push(args.cuisine);
   const confirmation =
-    `Got it — we queued a search: ${bits.join(' · ')}. We’ll follow up with options or a booking update.`;
+    `Got it — search queued (${bits.join(' · ')}). You’ll get a short list of places by text shortly; reply with a name or number to book.`;
   return modelText ? `${modelText}\n\n${confirmation}` : confirmation;
 }
 
@@ -42,6 +45,48 @@ function replyForNoAction(toolCall, modelText) {
     modelText ||
     FALLBACK_HELP
   );
+}
+
+async function replyForReserveRestaurant(userId, toolCall, modelText) {
+  const args = parseToolArgs(toolCall.args);
+  const restaurantName = (args.restaurantName || '').trim();
+  const restaurantCity = (
+    args.restaurantCity ||
+    args.city ||
+    ''
+  ).trim();
+  const reservationWhen = (args.reservationWhen || '').trim();
+  const addressOrArea = (
+    args.addressOrArea ||
+    args.location ||
+    ''
+  ).trim();
+  const partySize =
+    typeof args.partySize === 'number' && args.partySize > 0 ?
+      args.partySize :
+      null;
+
+  if (!restaurantName || !reservationWhen || !restaurantCity || partySize == null) {
+    return (
+      modelText ||
+      'Tell me which restaurant (and which city it’s in), party size, and the time so I can queue the reservation.'
+    );
+  }
+
+  await publishRestaurantReservationJob({
+    userId,
+    restaurantName,
+    restaurantCity,
+    address_string: addressOrArea || undefined,
+    reservationWhen,
+    partySize,
+    notes: args.notes || undefined,
+    tripAdvisorUrl: args.tripAdvisorUrl || undefined,
+  });
+
+  const confirmation =
+    `Reservation request queued for ${restaurantName} in ${restaurantCity} — ${reservationWhen} (party of ${partySize}). We’ll follow up with confirmation or next steps.`;
+  return modelText ? `${modelText}\n\n${confirmation}` : confirmation;
 }
 
 /**
@@ -59,6 +104,10 @@ export async function composeAssistantReply({ userId, toolCall, modelText }) {
 
   if (toolCall.name === 'noAction') {
     return replyForNoAction(toolCall, modelText);
+  }
+
+  if (toolCall.name === 'reserveRestaurant') {
+    return replyForReserveRestaurant(userId, toolCall, modelText);
   }
 
   return modelText || FALLBACK_HELP;
