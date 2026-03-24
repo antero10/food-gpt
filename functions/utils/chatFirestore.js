@@ -1,4 +1,5 @@
 import { db } from './firebase.js';
+import { logger } from './logger.js';
 
 const MAX_HISTORY = 12;
 
@@ -39,6 +40,15 @@ export async function addMessageToChat(userId, role, text, options = {}) {
   contents.push(entry);
 
   const trimmed = contents.slice(-MAX_HISTORY);
+
+  logger.info({
+    step: 'append_message',
+    userId,
+    role,
+    direction: entry.direction,
+    skipSms: direction === 'outbound' ? skipSms : undefined,
+    textLength: typeof text === 'string' ? text.length : 0,
+  }, 'Appending message to conversation');
 
   await ref.set({ contents: trimmed }, { merge: true });
   return trimmed;

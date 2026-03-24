@@ -3,8 +3,7 @@ import { buildPrompt } from '../utils/buildPrompt.js';
 import { publishRestaurantJob } from '../pubsub/publisher.js';
 import { getChatContents, addMessageToChat } from '../utils/chatFirestore.js';
 import { model } from '../utils/model.js';
-
-const LOG = '[twilioWebhook]';
+import { logger } from '../utils/logger.js';
 
 function summarizePartsForLog(parts) {
   if (!Array.isArray(parts)) return parts;
@@ -43,7 +42,8 @@ function getNamedFunctionCall(parts) {
 export function runTwilioWebhook() {
   return onRequest(async (req, res) => {
     try {
-      console.log(LOG, 'incoming', {
+      logger.info({
+        step: 'incoming',
         method: req.method,
         contentType: req.get('content-type'),
         bodyKeys: req.body && typeof req.body === 'object' ? Object.keys(req.body) : [],
@@ -53,7 +53,7 @@ export function runTwilioWebhook() {
             req.body.Body.slice(0, 200) + (req.body.Body.length > 200 ? '…' : '') :
             req.body?.Body,
         message: req.body?.message,
-      });
+      }, 'Incoming webhook');
 
       const userId = req.body.From || 'default-user';
       const userMessage = req.body.Body || req.body.message;
@@ -61,32 +61,39 @@ export function runTwilioWebhook() {
       await addMessageToChat(userId, 'user', userMessage);
 
       const contents = await getChatContents(userId);
-      console.log(LOG, 'firestore conversation turns', contents.length, {
+      logger.info({
+        step: 'history_loaded',
+        turnCount: contents.length,
         contents: JSON.parse(JSON.stringify(contents)),
-      });
+      }, 'Loaded conversation from Firestore');
 
       const prompt = buildPrompt({ contents });
-      console.log(LOG, 'generateContent request', JSON.parse(JSON.stringify(prompt)));
+      logger.info({
+        step: 'model_request',
+        prompt: JSON.parse(JSON.stringify(prompt)),
+      }, 'Calling model.generateContent');
 
       const result = await model.generateContent(prompt);
 
       const candidate = result.response?.candidates?.[0];
       const parts = candidate?.content?.parts || [];
-      console.log(LOG, 'generateContent response meta', {
+      logger.info({
+        step: 'model_response',
         finishReason: candidate?.finishReason,
         safetyRatings: candidate?.safetyRatings,
         partsRaw: summarizePartsForLog(parts),
-      });
+      }, 'Model response received');
 
       const toolCall = getNamedFunctionCall(parts);
       const modelText = collectVisibleTextFromParts(parts);
-      console.log(LOG, 'parsed', {
+      logger.info({
+        step: 'parsed',
         hasToolCall: !!toolCall,
         toolName: toolCall?.name,
         toolArgs: toolCall?.args,
         modelTextLength: modelText.length,
         modelTextPreview: modelText.slice(0, 300) + (modelText.length > 300 ? '…' : ''),
-      });
+      }, 'Parsed model output');
       const fallbackHelp =
         'Tell me where you’d like to eat and when (day or time), and I’ll line up a search.';
 
@@ -126,7 +133,8 @@ export function runTwilioWebhook() {
         responseMessage = modelText || fallbackHelp;
       }
 
-      console.log(LOG, 'outgoing', {
+      logger.info({
+        step: 'outgoing',
         branch: !toolCall ?
           'text-only' :
           toolCall.name,
@@ -135,7 +143,7 @@ export function runTwilioWebhook() {
           typeof responseMessage === 'string' ?
             responseMessage.slice(0, 400) + (responseMessage.length > 400 ? '…' : '') :
             responseMessage,
-      });
+      }, 'Prepared reply for chat');
 
       if (responseMessage) {
         // Firestore onWrite sees direction=outbound, sends SMS via Twilio; empty TwiML avoids double-send.
@@ -145,8 +153,9 @@ export function runTwilioWebhook() {
       const emptyTwiML =
         '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
       res.type('text/xml').status(200).send(emptyTwiML);
+      logger.info({ step: 'http_ok' }, 'Sent empty TwiML response');
     } catch (err) {
-      console.error(LOG, 'failed', err?.stack || err);
+      logger.error({ err, step: 'error' }, 'Webhook handler failed');
       res.status(500).send(err);
     }
   });

@@ -1,3 +1,5 @@
+import { logger } from './logger.js';
+
 /**
  * Sends via Twilio (SMS or WhatsApp).
  * Env: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER
@@ -38,26 +40,28 @@ export async function sendTwilioSms(to, body) {
   const rawFrom = process.env.TWILIO_PHONE_NUMBER;
 
   if (!sid || !token || !rawFrom) {
-    console.warn('[twilioSms] missing TWILIO_* env; skip SMS', {
+    logger.warn({
+      step: 'twilio_skip_env',
       hasSid: !!sid,
       hasToken: !!token,
       hasFrom: !!rawFrom,
-    });
+    }, 'Missing TWILIO_* env; skip send');
     return { skipped: true };
   }
 
   const { from } = resolveFromAndTo(rawFrom, to);
+  logger.info({
+    step: 'twilio_create',
+    bodyLength: String(body || '').length,
+    fromChannel: /^whatsapp:/i.test(from) ? 'whatsapp' : 'sms',
+  }, 'Creating Twilio message');
   const twilio = (await import('twilio')).default;
   const client = twilio(sid, token);
-  console.log('twilio request', {
-    from,
-    to,
-    body,
-  })
   const msg = await client.messages.create({
     from,
     to,
     body,
   });
+  logger.info({ step: 'twilio_sent', sid: msg.sid, status: msg.status }, 'Twilio message created');
   return { ok: true, sid: msg.sid };
 }
