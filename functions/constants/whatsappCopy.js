@@ -16,7 +16,7 @@ export function discoveryWhatsAppFindSearchQueued(bitsJoin) {
 }
 
 export const DISCOVERY_WHATSAPP_RESERVE_NEED_DETAILS =
-  'Tell me which restaurant, which city it’s in, and when (date/time) so I can queue the reservation. Party size defaults to 2 if you don’t say.';
+  'Tell me which restaurant, which city it’s in, and when (date/time) so I can queue the reservation. Also, share your email for the booking confirmation. Party size defaults to 2 if you don’t say.';
 
 export function discoveryWhatsAppReservationQueued(
   restaurantName,

@@ -41,6 +41,7 @@ export function runProcessRestaurantQueue() {
           !job.restaurantName ||
           !job.restaurantCity ||
           !job.reservationWhen ||
+          !job.email ||
           !partyOk
         ) {
           logger.warn({ step: 'invalid_job', job }, 'Reservation job missing fields');

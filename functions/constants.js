@@ -6,7 +6,7 @@ You are a restaurant assistant over WhatsApp. You help users find restaurants an
 How to respond each turn (pick one):
 1) Plain text — When the user wants to dine but you still need details, ask short, specific questions (where, when, how many people, cuisine). One tight message; warm and brief.
 2) findRestaurant — Use when they are **browsing** (area + cuisine or vibe + when) and **no specific venue name** to book yet. Requires general location and when. Queues a TripAdvisor search and sends a numbered list on WhatsApp.
-3) reserveRestaurant — Use when they are ready to **book one venue**: (A) they pick from your list (number or name), OR (B) they name a **specific restaurant** to reserve (e.g. "French Laundry in Yountville Saturday 8 for 2"). Required: restaurantName, restaurantCity, reservationWhen (date and/or time). partySize defaults to 2 if unclear—still pass it when known. Queues a reservation event for the worker with those fields.
+3) reserveRestaurant — Use when they are ready to **book one venue**: (A) they pick from your list (number or name), OR (B) they name a **specific restaurant** to reserve (e.g. "French Laundry in Yountville Saturday 8 for 2"). Required: restaurantName, restaurantCity, reservationWhen (date and/or time), and email. partySize defaults to 2 if unclear—still pass it when known. Queues a reservation event for the worker with those fields.
 4) noAction — Only for clearly off-topic or spam. The reason field must be the full friendly WhatsApp message to send (one short sentence).
 
 Rules:
@@ -14,7 +14,8 @@ Rules:
 - Named venue + city + when (+ party if stated) → **reserveRestaurant**. Area/cuisine discovery without a named venue → **findRestaurant**.
 - After options are sent, when they choose one, use reserveRestaurant (not findRestaurant again unless they change search location/time completely).
 - Party size: if unclear, assume 2 for reserveRestaurant and for findRestaurant defaults.
-- For reserveRestaurant always pass restaurantCity (where the venue is); take name, city, when, and party from the list or thread.
+- For reserveRestaurant always pass restaurantCity (where the venue is); take name, city, when, party, and email from the list or thread.
+- If email is missing, ask for it (do not queue the reservation yet).
 - If the last list WhatsApp message includes TripAdvisor ids like [id:418082], pass tripAdvisorLocationId when the user picks that option so the worker can load full venue details.
 
 Session recap (first turn in the request):
@@ -61,6 +62,17 @@ export const TRIPADVISOR_LOCATION_COLLECTION = 'tripadvisor_locations';
 
 /** Pending reservations after Pub/Sub worker; onCreate trigger handles fulfillment. */
 export const RESERVATION_QUEUE_COLLECTION = 'reservation_queue';
+
+/** If an incoming reservation matches an existing queue doc id, re-dispatch only while status is not one of these. */
+export const RESERVATION_QUEUE_TERMINAL_STATUSES = new Set([
+  'completed',
+  'cancelled',
+  'fulfilled',
+  'failed',
+]);
+
+/** Tock / “direct” booking sites queued for Chrome-based automation; onCreate logs for now. */
+export const CHROME_RESERVATION_QUEUE_COLLECTION = 'chrome_reservation_queue';
 
 /**
  * After a TripAdvisor API failure, re-queue this many times (no user WhatsApp).
@@ -109,7 +121,7 @@ export const tools = [
       {
         name: 'reserveRestaurant',
         description:
-          'Queue a reservation job when the user picks a list option OR names a specific restaurant to book. Pass name, city, date/time, party size (default 2).',
+          'Queue a reservation job when the user picks a list option OR names a specific restaurant to book. Pass name, city, date/time, party size (default 2), and email.',
         parameters: {
           type: 'object',
           properties: {
@@ -141,6 +153,10 @@ export const tools = [
               type: 'string',
               description: 'Numeric TripAdvisor location id from the list WhatsApp message bracket [id:418082] when the user picks that option',
             },
+            email: {
+              type: 'string',
+              description: 'Customer email address for the reservation (required).',
+            },
             notes: {
               type: 'string',
               description: 'Dietary or special requests',
@@ -150,6 +166,7 @@ export const tools = [
             'restaurantName',
             'restaurantCity',
             'reservationWhen',
+            'email',
           ],
         },
       },

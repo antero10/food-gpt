@@ -3,6 +3,7 @@ import {
   getTripAdvisorLocationDetails,
   summarizeTripAdvisorDetails,
 } from '../../utils/tripAdvisorLocationCache.js';
+import { runReservationQueueFollowUp } from '../reservationQueue/reservationQueueFollowUp.js';
 import { enqueueReservationQueueDocIfNew } from '../../utils/reservationQueueFirestore.js';
 
 /**
@@ -36,6 +37,7 @@ export async function handleRestaurantReservationJob(job) {
     restaurantCity: String(job.restaurantCity || '').trim(),
     partySize,
     reservationWhen: String(job.reservationWhen || '').trim(),
+    email: job.email ? String(job.email).trim() : undefined,
     address_string: String(job.address_string || '').trim() || undefined,
     tripAdvisorUrl: job.tripAdvisorUrl ?
       String(job.tripAdvisorUrl).trim() :
@@ -82,10 +84,15 @@ export async function handleRestaurantReservationJob(job) {
     'Reservation job ready (name, city, party, date/time)',
   );
 
-  await enqueueReservationQueueDocIfNew({
+  const queueResult = await enqueueReservationQueueDocIfNew({
     userId: String(job.userId),
     reservation,
     tripAdvisorSummary,
   });
-  // Fulfillment: see onReservationQueueCreate (booking provider + user WhatsApp).
+
+  if (queueResult.created || queueResult.reopened) {
+    // Follow-up publishes ingestion when TripAdvisor location does not yet have reservation_type.
+    // Pass minimal fields needed by runReservationQueueFollowUp (tripAdvisorLocationId).
+    await runReservationQueueFollowUp(queueResult.docId, reservation);
+  }
 }

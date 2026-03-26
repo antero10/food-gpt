@@ -1,5 +1,6 @@
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { RESERVATION_QUEUE_COLLECTION } from '../constants.js';
+import { runReservationQueueFollowUp } from '../services/reservationQueue/reservationQueueFollowUp.js';
 import { logger } from '../utils/logger.js';
 
 export function runOnReservationQueueCreate() {
@@ -23,7 +24,8 @@ export function runOnReservationQueueCreate() {
         },
         'Reservation queue document created — handle booking / user WhatsApp here',
       );
-      // TODO: invoke booking provider; notify user on WhatsApp via existing outbound path
+
+      await runReservationQueueFollowUp(reservationId, data || {});
     },
   );
 }

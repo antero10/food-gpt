@@ -55,6 +55,7 @@ async function replyForReserveRestaurant(userId, toolCall, modelText) {
     args.city ||
     ''
   ).trim();
+  const email = (args.email || '').trim();
   const reservationWhen = (args.reservationWhen || '').trim();
   const addressOrArea = (
     args.addressOrArea ||
@@ -66,7 +67,7 @@ async function replyForReserveRestaurant(userId, toolCall, modelText) {
       args.partySize :
       2;
 
-  if (!restaurantName || !reservationWhen || !restaurantCity) {
+  if (!restaurantName || !reservationWhen || !restaurantCity || !email) {
     return modelText || DISCOVERY_WHATSAPP_RESERVE_NEED_DETAILS;
   }
 
@@ -81,6 +82,7 @@ async function replyForReserveRestaurant(userId, toolCall, modelText) {
     address_string: addressOrArea || undefined,
     reservationWhen,
     partySize,
+    email,
     notes: args.notes || undefined,
     tripAdvisorUrl: args.tripAdvisorUrl || undefined,
     tripAdvisorLocationId: tripAdvisorLocationId || undefined,

@@ -7,8 +7,22 @@ const pubsub = new PubSub();
 
 export const TOPIC_RESTAURANT_JOBS = 'restaurant-jobs';
 
+/** Scrape venue pages to detect third-party reservation widgets (OpenTable, Resy, …). */
+export const TOPIC_RESTAURANT_INGESTION_JOBS = 'restaurant-ingestion-jobs';
+
+/** Execute browser automation for reservations that require direct provider flows (e.g. Tock). */
+export const TOPIC_CHROME_RESERVATION_JOBS = 'chrome-reservation-jobs';
+
 function publishToRestaurantTopic(buffer) {
   return pubsub.topic(TOPIC_RESTAURANT_JOBS).publishMessage({ data: buffer });
+}
+
+function publishToRestaurantIngestionTopic(buffer) {
+  return pubsub.topic(TOPIC_RESTAURANT_INGESTION_JOBS).publishMessage({ data: buffer });
+}
+
+function publishToChromeReservationTopic(buffer) {
+  return pubsub.topic(TOPIC_CHROME_RESERVATION_JOBS).publishMessage({ data: buffer });
 }
 
 /**
@@ -52,7 +66,7 @@ export async function publishRestaurantJob(job) {
 
 /**
  * Queue a reservation after the user selects a venue.
- * @param {{ userId: string, restaurantName: string, restaurantCity: string, reservationWhen: string, partySize: number, address_string?: string, location?: string, notes?: string, tripAdvisorUrl?: string, tripAdvisorLocationId?: string }} payload
+ * @param {{ userId: string, restaurantName: string, restaurantCity: string, reservationWhen: string, partySize: number, email: string, address_string?: string, location?: string, notes?: string, tripAdvisorUrl?: string, tripAdvisorLocationId?: string }} payload
  */
 export async function publishRestaurantReservationJob(payload) {
   const envelope = {
@@ -65,6 +79,10 @@ export async function publishRestaurantReservationJob(payload) {
     ).trim(),
     reservationWhen: payload.reservationWhen,
     partySize: payload.partySize,
+    email:
+      payload.email != null ?
+        String(payload.email).trim() :
+        undefined,
     notes: payload.notes,
     tripAdvisorUrl: payload.tripAdvisorUrl,
     tripAdvisorLocationId:
@@ -84,5 +102,63 @@ export async function publishRestaurantReservationJob(payload) {
     partySize: envelope.partySize,
     reservationWhen: envelope.reservationWhen,
     tripAdvisorLocationId: envelope.tripAdvisorLocationId,
+    email: envelope.email,
   }, 'Restaurant reservation job published');
+}
+
+/**
+ * Queue HTML scrape to classify reservation provider for a TripAdvisor location.
+ * @param {{ tripAdvisorLocationId: string, reservationId?: string }} payload
+ */
+export async function publishRestaurantIngestionJob(payload) {
+  const tripAdvisorLocationId = String(payload.tripAdvisorLocationId || '').trim();
+  if (!tripAdvisorLocationId) {
+    logger.warn({ step: 'pubsub_skip', reason: 'no_location_id' }, 'Ingestion publish skipped');
+    return;
+  }
+  const envelope = {
+    type: 'ingestion',
+    tripAdvisorLocationId,
+    reservationId: payload.reservationId || undefined,
+  };
+  const dataBuffer = Buffer.from(JSON.stringify(envelope));
+  await publishToRestaurantIngestionTopic(dataBuffer);
+  logger.info(
+    {
+      step: 'pubsub_published',
+      topic: TOPIC_RESTAURANT_INGESTION_JOBS,
+      tripAdvisorLocationId,
+      reservationId: envelope.reservationId,
+    },
+    'Restaurant ingestion job published',
+  );
+}
+
+/**
+ * Queue a Chrome/browser automation job.
+ * @param {{ chromeReservationDocId: string }} payload
+ */
+export async function publishChromeReservationJob(payload) {
+  const chromeReservationDocId = String(payload.chromeReservationDocId || '').trim();
+  if (!chromeReservationDocId) {
+    logger.warn({ step: 'pubsub_skip', reason: 'no_chrome_reservation_doc_id' }, 'Chrome job publish skipped');
+    return;
+  }
+
+  const envelope = {
+    type: 'chrome-reservation',
+    chromeReservationDocId,
+  };
+  const dataBuffer = Buffer.from(JSON.stringify(envelope));
+  await publishToChromeReservationTopic(dataBuffer);
+
+  logger.info(
+    {
+      step: 'pubsub_published',
+      topic: TOPIC_CHROME_RESERVATION_JOBS,
+      jobType: envelope.type,
+      chromeReservationDocId,
+    },
+    'Chrome reservation job published',
+  );
 }
