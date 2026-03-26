@@ -13,6 +13,9 @@ export const TOPIC_RESTAURANT_INGESTION_JOBS = 'restaurant-ingestion-jobs';
 /** Execute browser automation for reservations that require direct provider flows (e.g. Tock). */
 export const TOPIC_CHROME_RESERVATION_JOBS = 'chrome-reservation-jobs';
 
+/** Create a local reservation record and send confirmation back to the user. */
+export const TOPIC_LOCAL_RESERVATION_JOBS = 'local-reservation-jobs';
+
 function publishToRestaurantTopic(buffer) {
   return pubsub.topic(TOPIC_RESTAURANT_JOBS).publishMessage({ data: buffer });
 }
@@ -23,6 +26,10 @@ function publishToRestaurantIngestionTopic(buffer) {
 
 function publishToChromeReservationTopic(buffer) {
   return pubsub.topic(TOPIC_CHROME_RESERVATION_JOBS).publishMessage({ data: buffer });
+}
+
+function publishToLocalReservationTopic(buffer) {
+  return pubsub.topic(TOPIC_LOCAL_RESERVATION_JOBS).publishMessage({ data: buffer });
 }
 
 /**
@@ -131,6 +138,34 @@ export async function publishRestaurantIngestionJob(payload) {
       reservationId: envelope.reservationId,
     },
     'Restaurant ingestion job published',
+  );
+}
+
+/**
+ * Queue a local reservation job: create a confirmed record and send WhatsApp confirmation.
+ * @param {{ reservationId: string, userId: string }} payload
+ */
+export async function publishLocalReservationJob(payload) {
+  const reservationId = String(payload.reservationId || '').trim();
+  if (!reservationId) {
+    logger.warn({ step: 'pubsub_skip', reason: 'no_reservation_id' }, 'Local reservation publish skipped');
+    return;
+  }
+  const envelope = {
+    type: 'local-reservation',
+    reservationId,
+    userId: String(payload.userId || '').trim(),
+  };
+  const dataBuffer = Buffer.from(JSON.stringify(envelope));
+  await publishToLocalReservationTopic(dataBuffer);
+  logger.info(
+    {
+      step: 'pubsub_published',
+      topic: TOPIC_LOCAL_RESERVATION_JOBS,
+      reservationId,
+      userId: envelope.userId,
+    },
+    'Local reservation job published',
   );
 }
 

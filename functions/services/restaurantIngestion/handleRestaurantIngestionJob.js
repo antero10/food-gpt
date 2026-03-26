@@ -1,13 +1,18 @@
 import axios from 'axios';
 import { load } from 'cheerio';
 import { FieldValue } from 'firebase-admin/firestore';
-import { RESERVATION_QUEUE_COLLECTION, TRIPADVISOR_LOCATION_COLLECTION } from '../../constants.js';
 import {
+  RESERVATION_QUEUE_COLLECTION,
+  TRIPADVISOR_LOCATION_COLLECTION,
+} from '../../constants.js';
+import {
+  CHROME_RESERVATION_TYPES,
   RESTAURANT_BOOKING_PROVIDER_PATTERNS,
   buildOrderedScrapeUrls,
 } from '../../constants/restaurantBookingProviders.js';
 import {
   publishChromeReservationJob,
+  publishLocalReservationJob,
 } from '../../pubsub/publisher.js';
 import { enqueueChromeReservationQueueDocIfNew } from '../../utils/chromeReservationQueueFirestore.js';
 import { db } from '../../utils/firebase.js';
@@ -102,42 +107,46 @@ export async function handleRestaurantIngestionJob(job) {
   const row = snap.exists ? snap.data() : null;
 
   if (row?.reservation_type != null && String(row.reservation_type).trim() !== '') {
-    const isTock =
-      String(row?.reservationBookingProvider || '').trim() === 'Tock';
-    if (!isTock) {
+    const existingType = String(row.reservation_type).trim();
+    if (CHROME_RESERVATION_TYPES.has(existingType)) {
+      const sourceUrl = await resolveTripAdvisorLocationSourceUrl(row, locationId);
+      if (!sourceUrl) {
+        logger.warn(
+          {
+            step: 'ingestion_chrome_no_source_url',
+            locationId,
+            reservationId: job.reservationId,
+            reservation_type: existingType,
+          },
+          'Chrome-type location has no source URL; skipping publish',
+        );
+        return;
+      }
+      const chromeQueueResult = await enqueueChromeReservationQueueDocIfNew({
+        tripAdvisorLocationId: locationId,
+        sourceUrl,
+        reservationId: job.reservationId,
+        email: reservationEmail,
+      });
+      await publishChromeReservationJob({
+        chromeReservationDocId: chromeQueueResult.docId,
+      });
+    } else {
+      // Already classified as a non-chrome type — route to local reservation.
+      if (job.reservationId) {
+        // userId is loaded from the reservation_queue doc inside the handler
+        await publishLocalReservationJob({ reservationId: job.reservationId, userId: '' });
+      }
       logger.info(
         {
           step: 'ingestion_skip',
           locationId,
-          reservation_type: row.reservation_type,
-        },
-        'Location already has reservation_type',
-      );
-      return;
-    }
-
-    const sourceUrl = await resolveTripAdvisorLocationSourceUrl(row, locationId);
-    if (!sourceUrl) {
-      logger.warn(
-        {
-          step: 'ingestion_tock_no_source_url',
-          locationId,
+          reservation_type: existingType,
           reservationId: job.reservationId,
         },
-        'Tock location has no source URL for chrome queue; skipping publish',
+        'Location already has reservation_type; routing to local reservation',
       );
-      return;
     }
-
-    const chromeQueueResult = await enqueueChromeReservationQueueDocIfNew({
-      tripAdvisorLocationId: locationId,
-      sourceUrl,
-      reservationId: job.reservationId,
-      email: reservationEmail,
-    });
-    await publishChromeReservationJob({
-      chromeReservationDocId: chromeQueueResult.docId,
-    });
     return;
   }
 
@@ -197,7 +206,7 @@ export async function handleRestaurantIngestionJob(job) {
       };
       await ref.set(patch, { merge: true });
 
-      if (provider === 'Tock') {
+      if (CHROME_RESERVATION_TYPES.has(reservation_type)) {
         const chromeQueueResult = await enqueueChromeReservationQueueDocIfNew({
           tripAdvisorLocationId: locationId,
           sourceUrl: url,
@@ -207,6 +216,9 @@ export async function handleRestaurantIngestionJob(job) {
         await publishChromeReservationJob({
           chromeReservationDocId: chromeQueueResult.docId,
         });
+      } else if (job.reservationId) {
+        // Non-chrome type (OpenTable, Resy, none, etc.) → local reservation
+        await publishLocalReservationJob({ reservationId: job.reservationId, userId: '' });
       }
 
       logger.info(
@@ -251,6 +263,10 @@ export async function handleRestaurantIngestionJob(job) {
       },
       'Restaurant ingestion finished with no booking provider match',
     );
+    // 'none' is not a chrome type → route to local reservation
+    if (job.reservationId) {
+      await publishLocalReservationJob({ reservationId: job.reservationId, userId: '' });
+    }
     return;
   }
 

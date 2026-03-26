@@ -2,6 +2,7 @@ import {
   DISCOVERY_WHATSAPP_FALLBACK_HELP,
   DISCOVERY_WHATSAPP_FIND_NEED_WHEN_WHERE,
   DISCOVERY_WHATSAPP_RESERVE_NEED_DETAILS,
+  DISCOVERY_WHATSAPP_RESERVE_NEED_EMAIL,
   discoveryWhatsAppFindSearchQueued,
   discoveryWhatsAppReservationQueued,
 } from '../../constants/whatsappCopy.js';
@@ -67,8 +68,11 @@ async function replyForReserveRestaurant(userId, toolCall, modelText) {
       args.partySize :
       2;
 
-  if (!restaurantName || !reservationWhen || !restaurantCity || !email) {
+  if (!restaurantName || !reservationWhen || !restaurantCity) {
     return modelText || DISCOVERY_WHATSAPP_RESERVE_NEED_DETAILS;
+  }
+  if (!email) {
+    return modelText || DISCOVERY_WHATSAPP_RESERVE_NEED_EMAIL;
   }
 
   const tripAdvisorLocationId = (args.tripAdvisorLocationId || args.locationId || '')

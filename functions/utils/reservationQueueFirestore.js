@@ -16,16 +16,19 @@ function isReservationQueueTerminalStatus(status) {
 }
 
 /**
- * Stable id from user + when + venue name (idempotent queue writes).
+ * Stable id from userId + email + restaurantName + reservationWhen.
+ * Always re-derivable from those four values alone.
  * @param {string} userId
- * @param {string} reservationWhen
+ * @param {string} email
  * @param {string} restaurantName
+ * @param {string} reservationWhen
  */
-export function reservationQueueDocId(userId, reservationWhen, restaurantName) {
+export function reservationQueueDocId(userId, email, restaurantName, reservationWhen) {
   const raw = [
     String(userId || ''),
-    String(reservationWhen || ''),
+    String(email || '').trim().toLowerCase(),
     String(restaurantName || '').trim().toLowerCase(),
+    String(reservationWhen || ''),
   ].join(FIELD_SEP);
   return createHash('sha256').update(raw, 'utf8').digest('hex');
 }
@@ -44,8 +47,9 @@ export async function enqueueReservationQueueDocIfNew({
 }) {
   const docId = reservationQueueDocId(
     userId,
-    reservation.reservationWhen,
+    reservation.email,
     reservation.restaurantName,
+    reservation.reservationWhen,
   );
   const ref = db.collection(RESERVATION_QUEUE_COLLECTION).doc(docId);
   const data = {

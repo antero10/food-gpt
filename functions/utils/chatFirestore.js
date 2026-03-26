@@ -2,6 +2,7 @@ import { db } from './firebase.js';
 import { logger } from './logger.js';
 
 const MAX_HISTORY = 12;
+const MAX_INBOUND_HISTORY = 10;
 
 export function partsToPlainText(parts) {
   if (!Array.isArray(parts)) return '';
@@ -15,7 +16,10 @@ export function partsToPlainText(parts) {
 export async function getChatContents(userId) {
   const snapshot = await db.collection('conversations').doc(userId).get();
   const data = snapshot.exists ? snapshot.data() : {};
-  return data.contents || [];
+  const contents = data.contents || [];
+  // Return only the last MAX_INBOUND_HISTORY inbound (user) messages for the model context.
+  const inbound = contents.filter((c) => c.direction === 'inbound' || c.role === 'user');
+  return inbound.slice(-MAX_INBOUND_HISTORY);
 }
 
 /**

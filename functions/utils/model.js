@@ -2,6 +2,7 @@ import { VertexAI } from '@google-cloud/vertexai';
 import {
   discoveryAgentInstructions,
   restaurantAgentInstructions,
+  reservationConfirmationAgentInstructions,
 } from '../constants.js';
 
 const vertex_ai = new VertexAI({
@@ -22,5 +23,13 @@ export const restaurantAgentModel = vertex_ai.getGenerativeModel({
   model: 'gemini-2.5-flash',
   systemInstruction: {
     parts: [{ text: restaurantAgentInstructions }],
+  },
+});
+
+/** Reservation confirmation model: booking details → one WhatsApp confirmation message. */
+export const reservationConfirmationModel = vertex_ai.getGenerativeModel({
+  model: 'gemini-2.5-flash',
+  systemInstruction: {
+    parts: [{ text: reservationConfirmationAgentInstructions }],
   },
 });
