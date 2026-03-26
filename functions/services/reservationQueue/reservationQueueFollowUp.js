@@ -3,8 +3,10 @@ import {
   CHROME_RESERVATION_QUEUE_COLLECTION,
   TRIPADVISOR_LOCATION_COLLECTION,
 } from '../../constants.js';
+import { CHROME_RESERVATION_TYPES } from '../../constants/restaurantBookingProviders.js';
 import {
   publishChromeReservationJob,
+  publishLocalReservationJob,
   publishRestaurantIngestionJob,
 } from '../../pubsub/publisher.js';
 import {
@@ -21,8 +23,9 @@ function needsReservationTypeIngestion(row) {
   return t == null || (typeof t === 'string' && t.trim() === '');
 }
 
-function locationIsTock(locRow) {
-  return String(locRow?.reservationBookingProvider || '').trim() === 'Tock';
+function locationNeedsChrome(locRow) {
+  const t = String(locRow?.reservation_type || '').trim();
+  return CHROME_RESERVATION_TYPES.has(t);
 }
 
 function chromeAutomationInProgress(status) {
@@ -31,15 +34,15 @@ function chromeAutomationInProgress(status) {
 }
 
 /**
- * When the user re-sends a reservation and the venue is already classified as Tock,
- * re-kick the Chrome queue if nothing is actively running. Failed runs go back to pending.
+ * When the venue is classified as a chrome type, re-kick the Chrome queue if nothing is
+ * actively running. Failed runs go back to pending.
  *
  * @param {string} reservationId reservation_queue doc id
  * @param {string} tripAdvisorLocationId
  * @param {Record<string, unknown> | undefined} locRow
  * @param {unknown} email
  */
-async function ensureTockChromePipelineKicked(
+async function ensureChromePipelineKicked(
   reservationId,
   tripAdvisorLocationId,
   locRow,
@@ -52,11 +55,11 @@ async function ensureTockChromePipelineKicked(
   if (!sourceUrl) {
     logger.warn(
       {
-        step: 'reservation_follow_up_tock_no_source_url',
+        step: 'reservation_follow_up_chrome_no_source_url',
         reservationId,
         tripAdvisorLocationId,
       },
-      'Tock venue has no source URL; cannot enqueue chrome reservation job',
+      'Chrome-type venue has no source URL; cannot enqueue chrome reservation job',
     );
     return;
   }
@@ -112,7 +115,7 @@ async function ensureTockChromePipelineKicked(
   });
   logger.info(
     {
-      step: 'reservation_follow_up_chrome_published',
+      step: 'reservation_follow_up_chrome_job_published',
       reservationId,
       tripAdvisorLocationId,
       chromeReservationDocId: chromeQueueResult.docId,
@@ -168,23 +171,25 @@ export async function runReservationQueueFollowUp(reservationId, data) {
     return;
   }
 
-  if (locationIsTock(locRow)) {
-    await ensureTockChromePipelineKicked(
+  if (locationNeedsChrome(locRow)) {
+    await ensureChromePipelineKicked(
       reservationId,
       tripAdvisorLocationId,
       locRow,
       data?.email,
     );
   } else {
+    // Already classified as non-chrome → route to local reservation
+    await publishLocalReservationJob({ reservationId, userId: String(data?.userId || '') });
     logger.info(
       {
-        step: 'ingestion_skip',
+        step: 'reservation_follow_up_local_published',
         reservationId,
         tripAdvisorLocationId,
         reservation_type: locRow?.reservation_type,
         reservationBookingProvider: locRow?.reservationBookingProvider,
       },
-      'Location already classified; no ingestion or Tock chrome follow-up',
+      'Location already classified as non-chrome; routed to local reservation',
     );
   }
 }

@@ -54,6 +54,20 @@ Rules:
 - No markdown fences; max ~2 short lines per place. Stay under ~1300 characters; prioritize clarity over exhaustiveness.
 `
 
+/** Reservation confirmation agent — formats booking details into one WhatsApp confirmation. */
+export const reservationConfirmationAgentInstructions =
+`You are a reservation confirmation assistant for a WhatsApp restaurant booking service.
+
+Write a single short WhatsApp confirmation message telling the user their reservation has been logged.
+
+Rules:
+- Warm, brief, and conversational — like a friendly concierge texting you.
+- Include: restaurant name, city, date/time, and party size.
+- If notes or special requests are present, acknowledge them in one phrase.
+- No markdown, no bullet points. Max 3–4 short lines.
+- Close with a friendly send-off (e.g. "Enjoy your meal!" or "Looking forward to it!").
+`
+
 /** TripAdvisor Content API v1 base URL (path e.g. /location/search is appended in code). */
 export const SEARCHAPI_BASE = 'https://api.content.tripadvisor.com/api/v1';
 
@@ -73,6 +87,9 @@ export const RESERVATION_QUEUE_TERMINAL_STATUSES = new Set([
 
 /** Tock / “direct” booking sites queued for Chrome-based automation; onCreate logs for now. */
 export const CHROME_RESERVATION_QUEUE_COLLECTION = 'chrome_reservation_queue';
+
+/** Confirmed reservations created locally (no third-party automation). */
+export const LOCAL_RESERVATIONS_COLLECTION = 'local_reservations';
 
 /**
  * After a TripAdvisor API failure, re-queue this many times (no user WhatsApp).

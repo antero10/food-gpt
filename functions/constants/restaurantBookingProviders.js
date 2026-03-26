@@ -7,15 +7,33 @@ export const RESERVATION_PATHS = [
   '/book',
 ];
 
-/** Major third-party booking widgets / links we detect in venue HTML. */
+/**
+ * Major third-party booking widgets / links we detect in venue HTML.
+ *
+ * chrome: true  → route to browser-automation pipeline (chrome-reservation-jobs)
+ * chrome: false → route to local reservation pipeline (local-reservation-jobs)
+ *
+ * Set a provider's chrome flag to true to re-enable browser automation for it.
+ */
 export const RESTAURANT_BOOKING_PROVIDER_PATTERNS = [
-  { name: 'OpenTable', match: /opentable/i },
-  { name: 'Resy', match: /resy/i },
-  { name: 'SevenRooms', match: /sevenrooms/i },
-  { name: 'TheFork', match: /thefork/i },
-  { name: 'Tock', match: /tock/i },
-  { name: 'Bookatable', match: /bookatable/i },
+  { name: 'OpenTable',   match: /opentable/i,   chrome: false },
+  { name: 'Resy',        match: /resy/i,         chrome: false },
+  { name: 'SevenRooms',  match: /sevenrooms/i,   chrome: false },
+  { name: 'TheFork',     match: /thefork/i,      chrome: false },
+  { name: 'Tock',        match: /tock/i,         chrome: false },
+  { name: 'Bookatable',  match: /bookatable/i,   chrome: false },
 ];
+
+/**
+ * reservation_type values that are routed to the Chrome browser-automation pipeline.
+ * Derived from RESTAURANT_BOOKING_PROVIDER_PATTERNS — set chrome: true on a provider above
+ * to add it here. Any type NOT in this set goes to localReservation by default.
+ */
+export const CHROME_RESERVATION_TYPES = new Set(
+  RESTAURANT_BOOKING_PROVIDER_PATTERNS
+    .filter((p) => p.chrome)
+    .map((p) => (p.name === 'Tock' ? 'direct' : p.name)),
+);
 
 /**
  * Venue URLs first, then origin + each {@link RESERVATION_PATHS} (deduped, stable order).
