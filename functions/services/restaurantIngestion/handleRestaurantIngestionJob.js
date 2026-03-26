@@ -13,27 +13,14 @@ import { enqueueChromeReservationQueueDocIfNew } from '../../utils/chromeReserva
 import { db } from '../../utils/firebase.js';
 import { logger } from '../../utils/logger.js';
 import { getTripAdvisorLocationDetails } from '../../utils/tripAdvisorLocationCache.js';
+import {
+  resolveTripAdvisorLocationSourceUrl,
+  venueUrlsFromTripAdvisorDetails,
+} from '../../utils/tripAdvisorLocationSourceUrl.js';
 
 const SCRAPE_TIMEOUT_MS = 20_000;
 const SCRAPE_USER_AGENT =
   'Mozilla/5.0 (compatible; FoodGPT/1.0; +https://example.invalid/bot)';
-
-/**
- * @param {Record<string, unknown> | null | undefined} details
- * @returns {string[]}
- */
-function venueUrlsFromTripAdvisorDetails(details) {
-  if (!details || typeof details !== 'object') return [];
-  const out = [];
-  for (const key of ['website', 'web_url', 'url']) {
-    const v = details[key];
-    if (typeof v === 'string') {
-      const u = v.trim();
-      if (/^https?:\/\//i.test(u)) out.push(u);
-    }
-  }
-  return [...new Set(out)];
-}
 
 /**
  * @param {string} html
@@ -115,14 +102,42 @@ export async function handleRestaurantIngestionJob(job) {
   const row = snap.exists ? snap.data() : null;
 
   if (row?.reservation_type != null && String(row.reservation_type).trim() !== '') {
-    logger.info(
-      {
-        step: 'ingestion_skip',
-        locationId,
-        reservation_type: row.reservation_type,
-      },
-      'Location already has reservation_type',
-    );
+    const isTock =
+      String(row?.reservationBookingProvider || '').trim() === 'Tock';
+    if (!isTock) {
+      logger.info(
+        {
+          step: 'ingestion_skip',
+          locationId,
+          reservation_type: row.reservation_type,
+        },
+        'Location already has reservation_type',
+      );
+      return;
+    }
+
+    const sourceUrl = await resolveTripAdvisorLocationSourceUrl(row, locationId);
+    if (!sourceUrl) {
+      logger.warn(
+        {
+          step: 'ingestion_tock_no_source_url',
+          locationId,
+          reservationId: job.reservationId,
+        },
+        'Tock location has no source URL for chrome queue; skipping publish',
+      );
+      return;
+    }
+
+    const chromeQueueResult = await enqueueChromeReservationQueueDocIfNew({
+      tripAdvisorLocationId: locationId,
+      sourceUrl,
+      reservationId: job.reservationId,
+      email: reservationEmail,
+    });
+    await publishChromeReservationJob({
+      chromeReservationDocId: chromeQueueResult.docId,
+    });
     return;
   }
 
@@ -189,11 +204,9 @@ export async function handleRestaurantIngestionJob(job) {
           reservationId: job.reservationId,
           email: reservationEmail,
         });
-        if (chromeQueueResult.created) {
-          await publishChromeReservationJob({
-            chromeReservationDocId: chromeQueueResult.docId,
-          });
-        }
+        await publishChromeReservationJob({
+          chromeReservationDocId: chromeQueueResult.docId,
+        });
       }
 
       logger.info(

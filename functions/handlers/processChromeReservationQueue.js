@@ -30,7 +30,6 @@ export function runProcessChromeReservationQueue() {
 
         const jsonString = Buffer.from(messageBuffer, 'base64').toString('utf-8');
         const job = JSON.parse(jsonString);
-        console.log('job', job);
         if (
           job.type !== 'chrome-reservation' ||
           !job.chromeReservationDocId
